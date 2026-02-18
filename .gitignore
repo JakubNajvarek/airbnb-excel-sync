@@ -1,0 +1,6 @@
+.env
+calendars.json
+service-account.json
+__pycache__/
+*.pyc
+*.xlsx
