@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 from icalendar import Calendar
 
 from openpyxl import Workbook
+from openpyxl import load_workbook
 from openpyxl.styles import PatternFill
 from openpyxl.comments import Comment
 from openpyxl.utils import get_column_letter
@@ -175,6 +176,91 @@ def find_next_booked_check_in(
     return None
 
 
+def load_guest_overrides_from_schedule(
+    file_path: str,
+) -> tuple[dict[tuple[str, str, str], int], dict[tuple[str, str], int]]:
+    workbook = load_workbook(file_path, data_only=True)
+    worksheet = workbook.active
+
+    exact_overrides: dict[tuple[str, str, str], int] = {}
+    checkout_overrides: dict[tuple[str, str], int] = {}
+
+    pattern = re.compile(
+        r"(\d{2}\.\d{2})\s*-\s*(\d{2}\.\d{2}).*?počet\s*hostů\s*:\s*(\d+)",
+        re.IGNORECASE,
+    )
+
+    for row in worksheet.iter_rows(min_row=2):
+        listing_value = row[0].value if row else None
+        listing_name = str(listing_value).strip() if listing_value is not None else ""
+        if not listing_name:
+            continue
+
+        for cell in row[1:]:
+            if cell.value is None:
+                continue
+
+            text = str(cell.value)
+            match = pattern.search(text)
+            if not match:
+                continue
+
+            check_in_text = match.group(1)
+            check_out_text = match.group(2)
+            guests = int(match.group(3))
+
+            exact_overrides[(listing_name, check_in_text, check_out_text)] = guests
+            checkout_overrides[(listing_name, check_out_text)] = guests
+
+    workbook.close()
+    return exact_overrides, checkout_overrides
+
+
+def apply_guest_overrides_from_existing_schedule(
+    bookings: list[Booking],
+    exact_overrides: dict[tuple[str, str, str], int],
+    checkout_overrides: dict[tuple[str, str], int],
+) -> None:
+    for booking in bookings:
+        if booking.guests is not None:
+            continue
+
+        check_in_text = booking.check_in.strftime("%d.%m")
+        check_out_text = booking.check_out.strftime("%d.%m")
+
+        exact_key = (booking.listing, check_in_text, check_out_text)
+        checkout_key = (booking.listing, check_out_text)
+
+        if exact_key in exact_overrides:
+            booking.guests = exact_overrides[exact_key]
+        elif checkout_key in checkout_overrides:
+            booking.guests = checkout_overrides[checkout_key]
+
+
+def filter_relevant_bookings(
+    listing_bookings: list[Booking],
+    reference_date: date,
+) -> list[Booking]:
+    relevant: list[Booking] = []
+
+    for booking in listing_bookings:
+        if booking.check_out <= reference_date:
+            continue
+
+        adjusted_check_in = max(booking.check_in, reference_date)
+        relevant.append(
+            Booking(
+                listing=booking.listing,
+                check_in=adjusted_check_in,
+                check_out=booking.check_out,
+                summary=booking.summary,
+                guests=booking.guests,
+            )
+        )
+
+    return relevant
+
+
 # ==============================
 # EXCEL EXPORT (HORIZONTAL STYLE)
 # ==============================
@@ -193,6 +279,7 @@ def export_to_file(output_file: str, bookings: list[Booking]) -> None:
     gray_fill = PatternFill(start_color="D9D9D9", end_color="D9D9D9", fill_type="solid")
 
     grouped = group_by_listing(bookings)
+    reference_date = date.today()
 
     # Header
     worksheet.cell(row=1, column=1, value="Název")
@@ -218,9 +305,14 @@ def export_to_file(output_file: str, bookings: list[Booking]) -> None:
     current_row = 2
 
     for listing_name in sorted(grouped):
-        worksheet.cell(row=current_row, column=1, value=listing_name)
+        listing_bookings = filter_relevant_bookings(
+            grouped[listing_name],
+            reference_date=reference_date,
+        )
+        if not listing_bookings:
+            continue
 
-        listing_bookings = grouped[listing_name]
+        worksheet.cell(row=current_row, column=1, value=listing_name)
         col = 2
 
         for index, booking in enumerate(listing_bookings):
@@ -235,7 +327,7 @@ def export_to_file(output_file: str, bookings: list[Booking]) -> None:
 
             # 🔴 Reservation cell
             duration_days = (booking.check_out - booking.check_in).days
-            guests_text = str(booking.guests) if booking.guests is not None else "N/A"
+            guests_text = str(booking.guests) if booking.guests is not None else "__"
             if is_terminal_unavailable:
                 text = (
                     f"Nedostupné: {booking.check_in.strftime('%d.%m')} - "
@@ -313,6 +405,23 @@ def main() -> None:
         except Exception as exc:
             failed_calendars.append(config.name)
             print(f"Nepodařilo se synchronizovat '{config.name}': {exc}", file=sys.stderr)
+
+    existing_schedule_path = Path("cleaning_schedule.xlsx")
+    if existing_schedule_path.exists():
+        try:
+            exact_overrides, checkout_overrides = load_guest_overrides_from_schedule(
+                str(existing_schedule_path)
+            )
+            apply_guest_overrides_from_existing_schedule(
+                all_bookings,
+                exact_overrides,
+                checkout_overrides,
+            )
+        except Exception as exc:
+            print(
+                f"Nepodařilo se načíst hosty z '{existing_schedule_path}': {exc}",
+                file=sys.stderr,
+            )
 
     export_to_file(output_file=output_file, bookings=all_bookings)
 
