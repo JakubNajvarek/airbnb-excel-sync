@@ -1,0 +1,11 @@
+
+[
+	{
+		"name": "Apartment A",
+		"url": "<YOUR_ICAL_URL_HERE>"
+	},
+    {
+        "name": "Apartment B",
+        "url": "<YOUR_ICAL_URL_HERE>"
+    }
+]

@@ -1,8 +1,8 @@
 # airbnb-excel-sync
 
-Generate a Google Sheets-compatible file from multiple Airbnb iCal calendar links for cleaning planning.
+Generate a Google Sheets-compatible file from multiple iCal calendar links for cleaning planning.
 
-The script downloads bookings from each Airbnb calendar, then creates an export file with one row per calendar item and:
+The script downloads bookings from each calendar, then creates an export file with one row per calendar item and:
 - Listing name
 - Item type (`booked` or `blocked`)
 - Booking summary
@@ -10,7 +10,7 @@ The script downloads bookings from each Airbnb calendar, then creates an export 
 - Cleaning start/end fields for blocked items
 - Cleaning end set to the next booked check-in day at 15:00 (when a next reservation exists)
 
-Default output is `.xlsx` (recommended). You can upload it to Google Sheets with **File → Import → Upload**.
+Default output is `.xlsx`. You can upload it to Google Sheets with **File → Import → Upload**.
 
 ## 1) Setup
 
@@ -29,7 +29,6 @@ Optional environment variables:
 
 ### Update existing calendar
 
-Use CLI arguments (no env vars needed):
 
 ```bash
 python sync_airbnb_to_sheets.py --update-existing-calendar
@@ -61,7 +60,7 @@ python sync_airbnb_to_sheets.py --update-existing-calendar
 
 `calendars.json` supports either:
 - a top-level object with `calendars`, or
-- a top-level list.
+- a top-level list
 
 Each item needs:
 
